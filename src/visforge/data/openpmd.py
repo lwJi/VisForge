@@ -98,11 +98,9 @@ class OpenPMDBackend:
                 component_name = _component_name(mesh, field, component)
                 selected_component = selected_component or component_name
                 record_component = mesh[component_name]
-                array = np.asarray(record_component.load_chunk(), dtype=float)
-                series.flush()
                 blocks.extend(
-                    _to_slice_blocks(
-                        array,
+                    _read_slice_blocks(
+                        series,
                         mesh,
                         record_component,
                         mesh_name=mesh_name,
@@ -152,11 +150,9 @@ class OpenPMDBackend:
                 component_name = _component_name(mesh, field, component)
                 selected_component = selected_component or component_name
                 record_component = mesh[component_name]
-                array = np.asarray(record_component.load_chunk(), dtype=float)
-                series.flush()
                 blocks.extend(
-                    _to_field_blocks(
-                        array,
+                    _read_field_blocks(
+                        series,
                         mesh,
                         record_component,
                         mesh_name=mesh_name,
@@ -303,15 +299,82 @@ def _to_slice_blocks(
     mesh_name: str,
     requested_plane: str | None,
 ) -> tuple[GridBlock, ...]:
+    chunk_boxes = _chunk_boxes(record_component, array.shape)
+    return _slice_blocks_from_chunk_data(
+        tuple(np.asarray(array[chunk_box.slices], dtype=float) for chunk_box in chunk_boxes),
+        chunk_boxes,
+        mesh,
+        record_component,
+        mesh_name=mesh_name,
+        requested_plane=requested_plane,
+    )
+
+
+def _read_slice_blocks(
+    series: Any,
+    mesh: Any,
+    record_component: Any,
+    *,
+    mesh_name: str,
+    requested_plane: str | None,
+) -> tuple[GridBlock, ...]:
+    """Read one mesh level for a 2D slice, loading only the written regions."""
+
+    shape = tuple(int(size) for size in record_component.shape)
+    if not shape:
+        array = np.asarray(record_component.load_chunk(), dtype=float)
+        series.flush()
+        return _to_slice_blocks(
+            array,
+            mesh,
+            record_component,
+            mesh_name=mesh_name,
+            requested_plane=requested_plane,
+        )
+
+    chunk_boxes = _chunk_boxes(record_component, shape)
+    return _slice_blocks_from_chunk_data(
+        _load_chunk_boxes(series, record_component, chunk_boxes),
+        chunk_boxes,
+        mesh,
+        record_component,
+        mesh_name=mesh_name,
+        requested_plane=requested_plane,
+    )
+
+
+def _slice_blocks_from_chunk_data(
+    chunk_arrays: tuple[np.ndarray, ...],
+    chunk_boxes: tuple[ChunkBox, ...],
+    mesh: Any,
+    record_component: Any | None,
+    *,
+    mesh_name: str,
+    requested_plane: str | None,
+) -> tuple[GridBlock, ...]:
+    """Build 2D blocks from arrays that each hold the data of one chunk box."""
+
+    ndim = len(chunk_boxes[0].slices)
     axis_labels = tuple(str(axis) for axis in getattr(mesh, "axis_labels", ()))
-    spacing = tuple(float(value) for value in getattr(mesh, "grid_spacing", (1.0,) * array.ndim))
-    origin = tuple(float(value) for value in getattr(mesh, "grid_global_offset", (0.0,) * array.ndim))
-    grid_position = _component_position(record_component, array.ndim)
+    spacing = tuple(float(value) for value in getattr(mesh, "grid_spacing", (1.0,) * ndim))
+    origin = tuple(float(value) for value in getattr(mesh, "grid_global_offset", (0.0,) * ndim))
+    grid_position = _component_position(record_component, ndim)
     patch, level = _patch_and_level(mesh_name)
     blocks: list[GridBlock] = []
-    for chunk_box in _chunk_boxes(record_component, array.shape):
-        chunk_array, chunk_origin = _slice_array(array, origin, spacing, chunk_box.slices)
-        valid_array, valid_origin = _slice_array(array, origin, spacing, chunk_box.valid_slices)
+    for chunk_array, chunk_box in zip(chunk_arrays, chunk_boxes):
+        if chunk_array.shape != _slice_shape(chunk_box.slices):
+            raise ValueError(
+                f"openPMD chunk data shape {chunk_array.shape} does not match "
+                f"requested region {_slice_shape(chunk_box.slices)} in {mesh_name}."
+            )
+        chunk_origin = _slice_origin(origin, spacing, chunk_box.slices)
+        valid_array = chunk_array[
+            tuple(
+                slice(int(valid.start) - int(item.start), int(valid.stop) - int(item.start))
+                for item, valid in zip(chunk_box.slices, chunk_box.valid_slices)
+            )
+        ]
+        valid_origin = _slice_origin(origin, spacing, chunk_box.valid_slices)
         data, axes, block_origin, block_spacing, block_grid_position, kept_dims = _reduce_to_2d(
             chunk_array,
             axis_labels=axis_labels,
@@ -376,6 +439,54 @@ def _to_slice_block(
     )[0]
 
 
+def _read_field_blocks(
+    series: Any,
+    mesh: Any,
+    record_component: Any,
+    *,
+    mesh_name: str,
+) -> tuple[GridBlock, ...]:
+    """Read one 3D mesh level, loading only the regions that were written.
+
+    A refinement level's record spans the whole domain at that level's
+    resolution, but only the refined region is written, so loading the full
+    record can need orders of magnitude more memory than the data on disk.
+    """
+
+    shape = tuple(int(size) for size in record_component.shape)
+    if len(shape) != 3:
+        array = np.asarray(record_component.load_chunk(), dtype=float)
+        series.flush()
+        return _to_field_blocks(array, mesh, record_component, mesh_name=mesh_name)
+
+    chunk_boxes = _chunk_boxes(record_component, shape)
+    return _field_blocks_from_chunk_data(
+        _load_chunk_boxes(series, record_component, chunk_boxes),
+        chunk_boxes,
+        mesh,
+        record_component,
+        mesh_name=mesh_name,
+    )
+
+
+def _load_chunk_boxes(
+    series: Any,
+    record_component: Any,
+    chunk_boxes: tuple[ChunkBox, ...],
+) -> tuple[np.ndarray, ...]:
+    """Load the region of each chunk box instead of the whole record."""
+
+    loaded = [
+        record_component.load_chunk(
+            [int(item.start) for item in chunk_box.slices],
+            [int(item.stop) - int(item.start) for item in chunk_box.slices],
+        )
+        for chunk_box in chunk_boxes
+    ]
+    series.flush()
+    return tuple(np.asarray(data, dtype=float) for data in loaded)
+
+
 def _to_field_blocks(
     array: np.ndarray,
     mesh: Any,
@@ -386,26 +497,51 @@ def _to_field_blocks(
     data = np.asarray(np.squeeze(array), dtype=float)
     if data.ndim != 3:
         raise ValueError(f"Expected 3D openPMD data for plane interpolation, got shape {array.shape}.")
+    chunk_boxes = _chunk_boxes(record_component, data.shape)
+    return _field_blocks_from_chunk_data(
+        tuple(data[chunk_box.slices] for chunk_box in chunk_boxes),
+        chunk_boxes,
+        mesh,
+        record_component,
+        mesh_name=mesh_name,
+    )
+
+
+def _field_blocks_from_chunk_data(
+    chunk_arrays: tuple[np.ndarray, ...],
+    chunk_boxes: tuple[ChunkBox, ...],
+    mesh: Any,
+    record_component: Any | None,
+    *,
+    mesh_name: str,
+) -> tuple[GridBlock, ...]:
+    """Build blocks from arrays that each hold the data of one chunk box."""
+
+    ndim = 3
     axes = tuple(str(axis) for axis in getattr(mesh, "axis_labels", ()))
     if not axes:
-        axes = tuple(f"axis{i}" for i in range(data.ndim))
-    if len(axes) != data.ndim:
-        raise ValueError(f"openPMD axis labels {axes!r} do not match data shape {data.shape}.")
-    spacing = tuple(float(value) for value in getattr(mesh, "grid_spacing", (1.0,) * data.ndim))
-    origin = tuple(float(value) for value in getattr(mesh, "grid_global_offset", (0.0,) * data.ndim))
-    grid_position = _component_position(record_component, data.ndim)
+        axes = tuple(f"axis{i}" for i in range(ndim))
+    if len(axes) != ndim:
+        raise ValueError(f"openPMD axis labels {axes!r} do not match 3D field data.")
+    spacing = tuple(float(value) for value in getattr(mesh, "grid_spacing", (1.0,) * ndim))
+    origin = tuple(float(value) for value in getattr(mesh, "grid_global_offset", (0.0,) * ndim))
+    grid_position = _component_position(record_component, ndim)
     patch, level = _patch_and_level(mesh_name)
     blocks: list[GridBlock] = []
-    for chunk_box in _chunk_boxes(record_component, data.shape):
-        chunk_data, chunk_origin = _slice_array(data, origin, spacing, chunk_box.slices)
-        valid_data, valid_origin = _slice_array(data, origin, spacing, chunk_box.valid_slices)
+    for chunk_data, chunk_box in zip(chunk_arrays, chunk_boxes):
+        if chunk_data.shape != _slice_shape(chunk_box.slices):
+            raise ValueError(
+                f"openPMD chunk data shape {chunk_data.shape} does not match "
+                f"requested region {_slice_shape(chunk_box.slices)} in {mesh_name}."
+            )
+        chunk_origin = _slice_origin(origin, spacing, chunk_box.slices)
         metadata = {
             "openpmd_mesh": mesh_name,
             "grid_position": grid_position,
             "amr_bounds": _bounds_from_block_values(
                 axes=axes,
-                shape=valid_data.shape,
-                origin=valid_origin,
+                shape=_slice_shape(chunk_box.valid_slices),
+                origin=_slice_origin(origin, spacing, chunk_box.valid_slices),
                 spacing=spacing,
                 grid_position=grid_position,
             ),
@@ -603,18 +739,19 @@ def _slice_volume(slices: tuple[slice, ...]) -> int:
     return volume
 
 
-def _slice_array(
-    array: np.ndarray,
+def _slice_origin(
     origin: tuple[float, ...],
     spacing: tuple[float, ...],
     slices: tuple[slice, ...],
-) -> tuple[np.ndarray, tuple[float, ...]]:
-    data = np.asarray(array[slices], dtype=float)
-    sliced_origin = tuple(
+) -> tuple[float, ...]:
+    return tuple(
         origin[dim] + spacing[dim] * float(item.start or 0)
         for dim, item in enumerate(slices)
     )
-    return data, sliced_origin
+
+
+def _slice_shape(slices: tuple[slice, ...]) -> tuple[int, ...]:
+    return tuple(max(0, int(item.stop or 0) - int(item.start or 0)) for item in slices)
 
 
 def _reduce_to_2d(
