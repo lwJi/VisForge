@@ -87,3 +87,19 @@ def test_plot_line_formats_title_template(tmp_path: Path) -> None:
     )
 
     assert result.axes.get_title() == "rho along x, iteration 12, $t=2.5$"
+
+
+def test_plot_line_fixed_canvas_writes_full_figure(tmp_path: Path) -> None:
+    line = LineData(
+        field=FieldInfo(name="rho"),
+        iteration=0,
+        time=0.0,
+        axis="x",
+        coordinate=np.array([0.0, 1.0, 2.0]),
+        values=np.array([1.0, 3.0, 2.0]),
+    )
+    output = tmp_path / "line_fixed.png"
+    plot_line(line, output=output, dpi=100, fixed_canvas=True)
+
+    with Image.open(output) as image:
+        assert image.size == (700, 400)

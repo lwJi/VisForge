@@ -36,6 +36,7 @@ def make_slice_plot(
     vmax: float | None = None,
     labels: PlotLabels | None = None,
     dpi: int = DEFAULT_DPI,
+    fixed_canvas: bool = False,
 ) -> PlotResult:
     if plane is not None and sample_plane is not None:
         raise ValueError("Use either an axis-aligned plane or sample_plane, not both.")
@@ -61,4 +62,5 @@ def make_slice_plot(
         vmax=vmax,
         labels=labels,
         dpi=dpi,
+        fixed_canvas=fixed_canvas,
     )

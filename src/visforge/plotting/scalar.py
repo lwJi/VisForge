@@ -9,7 +9,7 @@ import numpy as np
 
 from visforge.data.model import GridBlock, SliceData
 from visforge.plotting.base import PlotLabels, PlotResult, format_title_template
-from visforge.plotting.output import DEFAULT_DPI, save_figure
+from visforge.plotting.output import DEFAULT_DPI, figure_layout, save_figure
 from visforge.plotting.style import (
     DEFAULT_CMAP,
     DEFAULT_FIGSIZE,
@@ -42,6 +42,7 @@ def plot_scalar_slice(
     xlim: tuple[float, float] | None = None,
     ylim: tuple[float, float] | None = None,
     dpi: int = DEFAULT_DPI,
+    fixed_canvas: bool = False,
 ) -> PlotResult:
     """Plot one or more blocks from a scalar 2D slice."""
 
@@ -50,7 +51,7 @@ def plot_scalar_slice(
     from matplotlib.colors import LogNorm, Normalize
 
     labels = _resolve_labels(labels, title=title)
-    figure, axes = plt.subplots(figsize=DEFAULT_FIGSIZE)
+    figure, axes = plt.subplots(figsize=DEFAULT_FIGSIZE, layout=figure_layout(fixed_canvas))
     image = None
     cmap = _masked_colormap(normalize_colormap(cmap))
     plotted_blocks = tuple(sorted(data.blocks, key=lambda item: (item.level or 0, item.patch or 0)))
@@ -105,7 +106,7 @@ def plot_scalar_slice(
         label=labels.colorbar or field_label(data.field.name, data.field.units),
     )
 
-    saved = save_figure(figure, output, dpi=dpi)
+    saved = save_figure(figure, output, dpi=dpi, fixed_canvas=fixed_canvas)
     return PlotResult(figure=figure, axes=axes, output=saved)
 
 

@@ -23,6 +23,21 @@ def load_config(path: str | Path | None) -> dict[str, Any]:
     return data
 
 
+def resolve_config_path(value: Any, config_path: str | Path | None) -> Path | None:
+    """Resolve a path read from a config file.
+
+    Relative paths are taken relative to the directory of the config file,
+    so a config behaves the same no matter where it is run from.
+    """
+
+    if value is None:
+        return None
+    path = Path(str(value)).expanduser()
+    if path.is_absolute() or config_path is None:
+        return path
+    return Path(config_path).expanduser().resolve().parent / path
+
+
 def section(config: dict[str, Any], name: str) -> dict[str, Any]:
     """Return a named config section as a mapping."""
 

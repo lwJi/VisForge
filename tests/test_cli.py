@@ -30,6 +30,7 @@ def test_plot_slice_mesh_defaults() -> None:
     assert options["vmin"] is None
     assert options["vmax"] is None
     assert options["dpi"] == 160
+    assert options["fixed_canvas"] is False
     assert args.xlim is None
     assert args.ylim is None
 
@@ -477,3 +478,98 @@ sample_plane:
     args = parser.parse_args(["plot-slice", "--config", str(config)])
     with pytest.raises(SystemExit, match="either --plane or sample_plane"):
         _slice_options(args)
+
+
+def test_plot_slice_config_relative_paths_resolve_against_config_file(tmp_path, monkeypatch) -> None:
+    config_dir = tmp_path / "project" / "plots"
+    config_dir.mkdir(parents=True)
+    config = config_dir / "plot.yaml"
+    config.write_text(
+        """
+dataset: ../data/run
+plot:
+  field: gfc
+  output: out/gfc.png
+""",
+        encoding="utf-8",
+    )
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)
+
+    args = _build_parser().parse_args(["plot-slice", "--config", str(config)])
+    options = _slice_options(args)
+
+    assert options["path"].resolve() == (tmp_path / "project" / "data" / "run").resolve()
+    assert options["output"] == config_dir.resolve() / "out" / "gfc.png"
+
+
+def test_plot_slice_config_relative_paths_follow_relative_config_argument(tmp_path, monkeypatch) -> None:
+    (tmp_path / "configs").mkdir()
+    (tmp_path / "configs" / "plot.yaml").write_text(
+        "plot:\n  dataset: run\n  field: gfc\n  output: gfc.png\n",
+        encoding="utf-8",
+    )
+    monkeypatch.chdir(tmp_path)
+
+    args = _build_parser().parse_args(["plot-slice", "--config", "configs/plot.yaml"])
+    options = _slice_options(args)
+
+    assert options["path"] == tmp_path.resolve() / "configs" / "run"
+    assert options["output"] == tmp_path.resolve() / "configs" / "gfc.png"
+
+
+def test_plot_slice_config_absolute_and_home_paths_are_kept(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    config = tmp_path / "plot.yaml"
+    config.write_text(
+        "dataset: /data/run\nplot:\n  field: gfc\n  output: ~/plots/gfc.png\n",
+        encoding="utf-8",
+    )
+
+    args = _build_parser().parse_args(["plot-slice", "--config", str(config)])
+    options = _slice_options(args)
+
+    assert options["path"] == Path("/data/run")
+    assert options["output"] == tmp_path / "home" / "plots" / "gfc.png"
+
+
+def test_plot_slice_cli_paths_stay_relative_to_working_directory(tmp_path) -> None:
+    config = tmp_path / "plot.yaml"
+    config.write_text(
+        "dataset: data/run\nplot:\n  field: gfc\n  output: gfc.png\n",
+        encoding="utf-8",
+    )
+
+    args = _build_parser().parse_args(
+        ["plot-slice", "other/run", "--config", str(config), "--output", "cli.png"]
+    )
+    options = _slice_options(args)
+
+    assert options["path"] == Path("other/run")
+    assert options["output"] == Path("cli.png")
+
+
+def test_plot_slice_fixed_canvas_from_cli_and_config(tmp_path) -> None:
+    config = tmp_path / "plot.yaml"
+    config.write_text(
+        "dataset: /data/run\nplot:\n  field: gfc\n  output: gfc.png\n  fixed_canvas: true\n",
+        encoding="utf-8",
+    )
+    parser = _build_parser()
+
+    from_config = _slice_options(parser.parse_args(["plot-slice", "--config", str(config)]))
+    from_cli = _slice_options(
+        parser.parse_args(["plot-slice", "dataset", "--field", "gfc", "--output", "gfc.png", "--fixed-canvas"])
+    )
+
+    assert from_config["fixed_canvas"] is True
+    assert from_cli["fixed_canvas"] is True
+
+
+def test_plot_line_fixed_canvas_option() -> None:
+    parser = _build_parser()
+    base = ["plot-line", "dataset", "--field", "rho", "--axis", "x", "--output", "rho.png"]
+
+    assert parser.parse_args(base).fixed_canvas is False
+    assert parser.parse_args([*base, "--fixed-canvas"]).fixed_canvas is True

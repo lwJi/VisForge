@@ -6,13 +6,14 @@ import argparse
 from pathlib import Path
 from typing import Any
 
-from visforge.config import bool_value, load_config, range_value, section
+from visforge.config import bool_value, load_config, range_value, resolve_config_path, section
 from visforge.data.model import PlaneSpec
 from visforge.plotting.base import PlotLabels
 from visforge.plotting.output import DEFAULT_DPI
 from visforge.plotting.style import DEFAULT_CMAP, normalize_colormap
 from visforge.workflows.inspect import format_summary, inspect_dataset
 from visforge.workflows.line_plot import make_line_plot
+from visforge.workflows.movie import DEFAULT_FPS, make_slice_movie
 from visforge.workflows.slice_plot import make_slice_plot
 
 
@@ -48,9 +49,40 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     line_parser.add_argument("--output", required=True, type=Path)
     line_parser.add_argument("--dpi", type=_positive_int, help=f"Output image DPI (default: {DEFAULT_DPI})")
+    line_parser.add_argument(
+        "--fixed-canvas",
+        action="store_true",
+        help="Save the full figure at a fixed pixel size instead of cropping it to its contents",
+    )
     line_parser.set_defaults(func=_plot_line)
 
     slice_parser = subparsers.add_parser("plot-slice", help="Plot an openPMD scalar slice")
+    _add_slice_arguments(slice_parser)
+    slice_parser.set_defaults(func=_plot_slice)
+
+    movie_parser = subparsers.add_parser(
+        "plot-movie",
+        help="Render an openPMD scalar slice at many iterations and encode a movie",
+    )
+    _add_slice_arguments(movie_parser)
+    movie_parser.add_argument("--fps", type=float, help=f"Frames per second (default: {DEFAULT_FPS:g})")
+    movie_parser.add_argument("--start", type=int, help="First iteration to include (default: first available)")
+    movie_parser.add_argument("--stop", type=int, help="Last iteration to include (default: last available)")
+    movie_parser.add_argument("--every", type=_positive_int, help="Keep every Nth available iteration (default: 1)")
+    movie_parser.add_argument(
+        "--iterations",
+        nargs="+",
+        type=int,
+        metavar="N",
+        help="Explicit list of iterations; overrides --start, --stop and --every",
+    )
+    movie_parser.add_argument("--frames-dir", type=Path, help="Keep the rendered PNG frames in this directory")
+    movie_parser.add_argument("--jobs", type=_positive_int, default=1, help="Parallel frame renders (default: 1)")
+    movie_parser.set_defaults(func=_plot_movie)
+    return parser
+
+
+def _add_slice_arguments(slice_parser: argparse.ArgumentParser) -> None:
     slice_parser.add_argument("path", nargs="?", type=Path)
     slice_parser.add_argument("--config", type=Path, help="YAML config file with plot-slice defaults")
     slice_parser.add_argument("--field")
@@ -157,8 +189,11 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     slice_parser.add_argument("--output", type=Path)
     slice_parser.add_argument("--dpi", type=_positive_int, help=f"Output image DPI (default: {DEFAULT_DPI})")
-    slice_parser.set_defaults(func=_plot_slice)
-    return parser
+    slice_parser.add_argument(
+        "--fixed-canvas",
+        action="store_true",
+        help="Save the full figure at a fixed pixel size instead of cropping it to its contents",
+    )
 
 
 def _inspect(args: argparse.Namespace) -> int:
@@ -182,6 +217,7 @@ def _plot_line(args: argparse.Namespace) -> int:
                 legend=args.legend_label,
             ),
             dpi=args.dpi or DEFAULT_DPI,
+            fixed_canvas=args.fixed_canvas,
         )
     except (FileNotFoundError, ValueError) as exc:
         raise SystemExit(str(exc)) from None
@@ -214,11 +250,57 @@ def _plot_slice(args: argparse.Namespace) -> int:
             vmax=options["vmax"],
             labels=options["labels"],
             dpi=options["dpi"],
+            fixed_canvas=options["fixed_canvas"],
         )
     except (FileNotFoundError, ValueError) as exc:
         raise SystemExit(str(exc)) from None
     print(f"Wrote {result.output}")
     return 0
+
+
+def _plot_movie(args: argparse.Namespace) -> int:
+    if args.output is None:
+        raise SystemExit("plot-movie requires --output.")
+    if args.iteration is not None:
+        raise SystemExit("plot-movie renders many iterations; use --iterations or --start/--stop/--every.")
+    try:
+        options = _slice_options(args)
+        movie = _movie_options(args)
+        path = options.pop("path")
+        output = options.pop("output")
+        result = make_slice_movie(
+            path,
+            output=output,
+            frames_dir=args.frames_dir,
+            jobs=args.jobs,
+            progress=_print_frame_progress,
+            **movie,
+            **options,
+        )
+    except (FileNotFoundError, ValueError) as exc:
+        raise SystemExit(str(exc)) from None
+    print(f"Wrote {result.output}")
+    return 0
+
+
+def _print_frame_progress(done: int, total: int, iteration: int) -> None:
+    print(f"[{done}/{total}] iteration {iteration}", flush=True)
+
+
+def _movie_options(args: argparse.Namespace) -> dict[str, object]:
+    movie = section(load_config(args.config), "movie")
+    iterations = _choose(args.iterations, movie.get("iterations"))
+    start = _choose(args.start, movie.get("start"))
+    stop = _choose(args.stop, movie.get("stop"))
+    if iterations is not None and not isinstance(iterations, (list, tuple)):
+        raise ValueError("movie.iterations must be a list of iterations.")
+    return {
+        "fps": float(_choose(args.fps, movie.get("fps"), DEFAULT_FPS)),
+        "iterations": tuple(int(value) for value in iterations) if iterations is not None else None,
+        "start": int(start) if start is not None else None,
+        "stop": int(stop) if stop is not None else None,
+        "every": int(_choose(args.every, movie.get("every"), 1)),
+    }
 
 
 def _slice_options(args: argparse.Namespace) -> dict[str, object]:
@@ -230,14 +312,15 @@ def _slice_options(args: argparse.Namespace) -> dict[str, object]:
     labels = section(config, "labels")
 
     options = {
-        "path": args.path or config.get("dataset") or plot.get("dataset"),
+        "path": args.path
+        or resolve_config_path(config.get("dataset") or plot.get("dataset"), args.config),
         "field": _choose(args.field, plot.get("field")),
         "component": _choose(args.component, plot.get("component")),
         "iteration": _choose(args.iteration, plot.get("iteration")),
         "plane": _choose(args.plane, plot.get("plane")),
         "sample_plane": _sample_plane(args, sample),
         "backend": _choose(args.backend if args.backend != "auto" else None, plot.get("backend"), "auto"),
-        "output": _choose(args.output, plot.get("output")),
+        "output": _choose(args.output, resolve_config_path(plot.get("output"), args.config)),
         "show_mesh": bool_value(_choose(args.show_mesh if args.show_mesh else None, mesh.get("show"), False)),
         "mesh_color": _choose(args.mesh_color if args.mesh_color != "white" else None, mesh.get("color"), "white"),
         "mesh_linewidth": float(_choose(args.mesh_linewidth, mesh.get("linewidth"), 0.15)),
@@ -250,6 +333,9 @@ def _slice_options(args: argparse.Namespace) -> dict[str, object]:
         "vmin": _choose(args.vmin, plot.get("vmin")),
         "vmax": _choose(args.vmax, plot.get("vmax")),
         "dpi": _dpi_value(_choose(args.dpi, plot.get("dpi"), DEFAULT_DPI)),
+        "fixed_canvas": bool_value(
+            _choose(args.fixed_canvas if args.fixed_canvas else None, plot.get("fixed_canvas"), False)
+        ),
         "labels": _plot_labels(
             title=_choose(args.title, labels.get("title")),
             xlabel=_choose(args.xlabel, labels.get("xlabel")),
