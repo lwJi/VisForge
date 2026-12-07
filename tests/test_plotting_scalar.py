@@ -540,3 +540,28 @@ def test_valid_data_and_extent_respects_vertex_centered_position() -> None:
         [21.0, 22.0, 23.0, 24.0],
     ]
     assert extent == (-1.0, 2.0, -1.0, 2.0)
+
+
+def test_plot_scalar_slice_fixed_canvas_size_is_independent_of_labels(tmp_path: Path) -> None:
+    def slice_data(scale: float) -> SliceData:
+        block = GridBlock(
+            data=scale * np.arange(9, dtype=float).reshape(3, 3),
+            axes=("y", "x"),
+            origin=(0.0, 0.0),
+            spacing=(0.5 * scale, 0.5 * scale),
+        )
+        return SliceData(field=FieldInfo(name="rho"), iteration=0, time=0.0, plane="xy", blocks=(block,))
+
+    short = tmp_path / "short.png"
+    long = tmp_path / "long.png"
+    plot_scalar_slice(slice_data(1.0), output=short, dpi=100, fixed_canvas=True)
+    plot_scalar_slice(
+        slice_data(1.0e6),
+        output=long,
+        dpi=100,
+        fixed_canvas=True,
+        labels=PlotLabels(title="A much longer title\nspanning two lines", colorbar="A long colorbar label"),
+    )
+
+    with Image.open(short) as first, Image.open(long) as second:
+        assert first.size == second.size == (700, 500)

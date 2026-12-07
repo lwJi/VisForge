@@ -48,6 +48,11 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     line_parser.add_argument("--output", required=True, type=Path)
     line_parser.add_argument("--dpi", type=_positive_int, help=f"Output image DPI (default: {DEFAULT_DPI})")
+    line_parser.add_argument(
+        "--fixed-canvas",
+        action="store_true",
+        help="Save the full figure at a fixed pixel size instead of cropping it to its contents",
+    )
     line_parser.set_defaults(func=_plot_line)
 
     slice_parser = subparsers.add_parser("plot-slice", help="Plot an openPMD scalar slice")
@@ -157,6 +162,11 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     slice_parser.add_argument("--output", type=Path)
     slice_parser.add_argument("--dpi", type=_positive_int, help=f"Output image DPI (default: {DEFAULT_DPI})")
+    slice_parser.add_argument(
+        "--fixed-canvas",
+        action="store_true",
+        help="Save the full figure at a fixed pixel size instead of cropping it to its contents",
+    )
     slice_parser.set_defaults(func=_plot_slice)
     return parser
 
@@ -182,6 +192,7 @@ def _plot_line(args: argparse.Namespace) -> int:
                 legend=args.legend_label,
             ),
             dpi=args.dpi or DEFAULT_DPI,
+            fixed_canvas=args.fixed_canvas,
         )
     except (FileNotFoundError, ValueError) as exc:
         raise SystemExit(str(exc)) from None
@@ -214,6 +225,7 @@ def _plot_slice(args: argparse.Namespace) -> int:
             vmax=options["vmax"],
             labels=options["labels"],
             dpi=options["dpi"],
+            fixed_canvas=options["fixed_canvas"],
         )
     except (FileNotFoundError, ValueError) as exc:
         raise SystemExit(str(exc)) from None
@@ -250,6 +262,9 @@ def _slice_options(args: argparse.Namespace) -> dict[str, object]:
         "vmin": _choose(args.vmin, plot.get("vmin")),
         "vmax": _choose(args.vmax, plot.get("vmax")),
         "dpi": _dpi_value(_choose(args.dpi, plot.get("dpi"), DEFAULT_DPI)),
+        "fixed_canvas": bool_value(
+            _choose(args.fixed_canvas if args.fixed_canvas else None, plot.get("fixed_canvas"), False)
+        ),
         "labels": _plot_labels(
             title=_choose(args.title, labels.get("title")),
             xlabel=_choose(args.xlabel, labels.get("xlabel")),

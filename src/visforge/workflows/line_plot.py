@@ -20,7 +20,8 @@ def make_line_plot(
     output: str | Path | None = None,
     labels: PlotLabels | None = None,
     dpi: int = DEFAULT_DPI,
+    fixed_canvas: bool = False,
 ) -> PlotResult:
     dataset = open_dataset(path, backend=backend)
     line = dataset.read_line(field, iteration=iteration, axis=axis)
-    return plot_line(line, output=output, labels=labels, dpi=dpi)
+    return plot_line(line, output=output, labels=labels, dpi=dpi, fixed_canvas=fixed_canvas)
