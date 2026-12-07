@@ -30,6 +30,7 @@ def test_plot_slice_mesh_defaults() -> None:
     assert options["vmin"] is None
     assert options["vmax"] is None
     assert options["dpi"] == 160
+    assert options["fixed_canvas"] is False
     assert args.xlim is None
     assert args.ylim is None
 
@@ -547,3 +548,28 @@ def test_plot_slice_cli_paths_stay_relative_to_working_directory(tmp_path) -> No
 
     assert options["path"] == Path("other/run")
     assert options["output"] == Path("cli.png")
+
+
+def test_plot_slice_fixed_canvas_from_cli_and_config(tmp_path) -> None:
+    config = tmp_path / "plot.yaml"
+    config.write_text(
+        "dataset: /data/run\nplot:\n  field: gfc\n  output: gfc.png\n  fixed_canvas: true\n",
+        encoding="utf-8",
+    )
+    parser = _build_parser()
+
+    from_config = _slice_options(parser.parse_args(["plot-slice", "--config", str(config)]))
+    from_cli = _slice_options(
+        parser.parse_args(["plot-slice", "dataset", "--field", "gfc", "--output", "gfc.png", "--fixed-canvas"])
+    )
+
+    assert from_config["fixed_canvas"] is True
+    assert from_cli["fixed_canvas"] is True
+
+
+def test_plot_line_fixed_canvas_option() -> None:
+    parser = _build_parser()
+    base = ["plot-line", "dataset", "--field", "rho", "--axis", "x", "--output", "rho.png"]
+
+    assert parser.parse_args(base).fixed_canvas is False
+    assert parser.parse_args([*base, "--fixed-canvas"]).fixed_canvas is True

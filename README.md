@@ -63,6 +63,12 @@ $HOME/Misc/venv/py3/bin/visforge plot-slice /Users/liwei/docker-workspace/data/T
   --output gfc_xy_mesh.png
 ```
 
+By default images are cropped to their contents, so the pixel size depends on
+the title and tick labels. Pass `--fixed-canvas` (or set `plot.fixed_canvas:
+true` in a config file) to save the full figure instead; the image is then
+always the figure size times the DPI (1120x800 pixels for a slice plot at the
+default DPI of 160), which is what movie frames need.
+
 Custom plot titles can include metadata placeholders such as `{iteration}`,
 `{time:g}`, `{field}`, `{plane}`, and `{axis}`. For example:
 
