@@ -21,6 +21,7 @@ $HOME/Misc/venv/py3/bin/visforge --help
 $HOME/Misc/venv/py3/bin/visforge inspect --help
 $HOME/Misc/venv/py3/bin/visforge plot-line --help
 $HOME/Misc/venv/py3/bin/visforge plot-slice --help
+$HOME/Misc/venv/py3/bin/visforge plot-movie --help
 ```
 
 Inspect a CarpetX output tree:
@@ -125,4 +126,41 @@ $HOME/Misc/venv/py3/bin/visforge plot-slice \
   --xlim -2 2 \
   --ylim -2 2 \
   --output gfc_zoom.png
+```
+
+Render a movie of a slice over many iterations. `plot-movie` takes the same
+options and config file as `plot-slice`, renders one frame per iteration and
+encodes them as an H.264 `.mp4`:
+
+```bash
+$HOME/Misc/venv/py3/bin/visforge plot-movie /Users/liwei/docker-workspace/data/TestOutput2D/testoutput2d \
+  --field gfc \
+  --plane xy \
+  --backend openpmd \
+  --vmin 0 --vmax 1 \
+  --start 0 --stop 512 --every 2 \
+  --fps 24 \
+  --jobs 8 \
+  --output gfc_xy.mp4
+```
+
+- Iterations: all available by default; narrow them with `--start`, `--stop`
+  (inclusive) and `--every`, or give an explicit list with `--iterations`.
+- `--vmin` and `--vmax` are required so the color scale stays fixed.
+- Frames always use the fixed canvas. They are discarded after encoding unless
+  `--frames-dir` is given.
+- `{iteration}` and `{time}` in the title update per frame.
+- Encoding needs `ffmpeg` on `PATH` or the `imageio-ffmpeg` package
+  (`pip install 'visforge[movie]'`).
+
+The movie settings can also live in a `movie:` section of the config file;
+`plot.iteration` and `plot.output` are ignored by `plot-movie`:
+
+```yaml
+movie:
+  fps: 24
+  start: 0
+  stop: null
+  every: 1
+  # iterations: [0, 128, 256]
 ```
