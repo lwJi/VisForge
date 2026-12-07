@@ -2,27 +2,33 @@
 
 ## Python
 
-Always use `$HOME/Misc/venv/py3/bin/python` for Python commands in this repository.
+Use the Python environment VisForge is installed in for every Python command
+in this repository (never the system Python). If VisForge is not installed
+yet, install it in editable mode:
+
+```bash
+python -m pip install -e ".[openpmd,test]"
+```
 
 ## CLI
 
-Run VisForge through the repository Python environment:
+Run VisForge through that environment:
 
 ```bash
-$HOME/Misc/venv/py3/bin/visforge
+visforge
 ```
 
 ## Tests
 
-Run tests through the repository Python environment:
+Run tests through that environment:
 
 ```bash
-$HOME/Misc/venv/py3/bin/python -m pytest
+python -m pytest
 ```
 
-Run integration tests that require the local CarpetX sample data with:
+Integration tests need the local CarpetX sample data. Point
+`VISFORGE_TEST_DATA` at it to run them; they are skipped otherwise:
 
 ```bash
-VISFORGE_TEST_DATA=/Users/liwei/docker-workspace/data/TestOutput2D \
-  $HOME/Misc/venv/py3/bin/python -m pytest
+VISFORGE_TEST_DATA=/path/to/TestOutput2D python -m pytest
 ```
