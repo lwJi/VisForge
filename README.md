@@ -101,6 +101,11 @@ Use a YAML config file instead of passing every option on the command line:
 $HOME/Misc/venv/py3/bin/visforge plot-slice --config examples/plot_slice.yaml
 ```
 
+Relative `dataset` and `plot.output` paths in a config file are resolved
+against the directory containing the config file, not the current working
+directory. Paths given on the command line are relative to the working
+directory as usual.
+
 Sample a 3D openPMD field onto a user-defined 2D plane:
 
 ```bash

@@ -6,7 +6,7 @@ import argparse
 from pathlib import Path
 from typing import Any
 
-from visforge.config import bool_value, load_config, range_value, section
+from visforge.config import bool_value, load_config, range_value, resolve_config_path, section
 from visforge.data.model import PlaneSpec
 from visforge.plotting.base import PlotLabels
 from visforge.plotting.output import DEFAULT_DPI
@@ -242,14 +242,15 @@ def _slice_options(args: argparse.Namespace) -> dict[str, object]:
     labels = section(config, "labels")
 
     options = {
-        "path": args.path or config.get("dataset") or plot.get("dataset"),
+        "path": args.path
+        or resolve_config_path(config.get("dataset") or plot.get("dataset"), args.config),
         "field": _choose(args.field, plot.get("field")),
         "component": _choose(args.component, plot.get("component")),
         "iteration": _choose(args.iteration, plot.get("iteration")),
         "plane": _choose(args.plane, plot.get("plane")),
         "sample_plane": _sample_plane(args, sample),
         "backend": _choose(args.backend if args.backend != "auto" else None, plot.get("backend"), "auto"),
-        "output": _choose(args.output, plot.get("output")),
+        "output": _choose(args.output, resolve_config_path(plot.get("output"), args.config)),
         "show_mesh": bool_value(_choose(args.show_mesh if args.show_mesh else None, mesh.get("show"), False)),
         "mesh_color": _choose(args.mesh_color if args.mesh_color != "white" else None, mesh.get("color"), "white"),
         "mesh_linewidth": float(_choose(args.mesh_linewidth, mesh.get("linewidth"), 0.15)),
