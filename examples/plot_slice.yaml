@@ -1,4 +1,5 @@
-dataset: /Users/liwei/docker-workspace/data/TestOutput2D/testoutput2d
+# Replace with the path to your CarpetX output, or pass it on the command line.
+dataset: /path/to/TestOutput2D/testoutput2d
 
 plot:
   field: gfc

@@ -4,35 +4,54 @@ VisForge is a small, modular Python codebase for visualizing CarpetX simulation
 output. The initial scope supports CarpetX output discovery, TSV line plots,
 and clean backend interfaces for openPMD and Silo data.
 
-## Development
+## Installation
 
-This repository uses the Python interpreter specified in `AGENTS.md`:
+Install VisForge into a Python 3.11+ environment of your choice (a virtualenv
+is recommended). The `openpmd` extra is needed to read openPMD `.bp5` output:
 
 ```bash
-$HOME/Misc/venv/py3/bin/python -m pytest
+python -m pip install -e ".[openpmd,test]"
+```
+
+## Development
+
+Run the tests from the environment VisForge is installed in:
+
+```bash
+python -m pytest
+```
+
+Integration tests need the CarpetX sample data and are skipped unless
+`VISFORGE_TEST_DATA` points at it:
+
+```bash
+VISFORGE_TEST_DATA=/path/to/TestOutput2D python -m pytest
 ```
 
 ## Example Commands
 
+The examples use `/path/to/...` for dataset locations; replace it with the
+path to your own CarpetX output.
+
 List available commands and options:
 
 ```bash
-$HOME/Misc/venv/py3/bin/visforge --help
-$HOME/Misc/venv/py3/bin/visforge inspect --help
-$HOME/Misc/venv/py3/bin/visforge plot-line --help
-$HOME/Misc/venv/py3/bin/visforge plot-slice --help
+visforge --help
+visforge inspect --help
+visforge plot-line --help
+visforge plot-slice --help
 ```
 
 Inspect a CarpetX output tree:
 
 ```bash
-$HOME/Misc/venv/py3/bin/visforge inspect /Users/liwei/docker-workspace/data/TestOutput2D/testoutput2d
+visforge inspect /path/to/TestOutput2D/testoutput2d
 ```
 
 Plot a TSV line output:
 
 ```bash
-$HOME/Misc/venv/py3/bin/visforge plot-line /Users/liwei/docker-workspace/data/TestOutput2D/testoutput2d \
+visforge plot-line /path/to/TestOutput2D/testoutput2d \
   --field gfc \
   --axis x \
   --title "gfc along x" \
@@ -45,7 +64,7 @@ $HOME/Misc/venv/py3/bin/visforge plot-line /Users/liwei/docker-workspace/data/Te
 Plot an openPMD scalar slice and overlay mesh/block outlines:
 
 ```bash
-$HOME/Misc/venv/py3/bin/visforge plot-slice /Users/liwei/docker-workspace/data/TestOutput2D/testoutput2d \
+visforge plot-slice /path/to/TestOutput2D/testoutput2d \
   --field gfc \
   --iteration 0 \
   --plane xy \
@@ -67,7 +86,7 @@ Custom plot titles can include metadata placeholders such as `{iteration}`,
 `{time:g}`, `{field}`, `{plane}`, and `{axis}`. For example:
 
 ```bash
-$HOME/Misc/venv/py3/bin/visforge plot-slice /Users/liwei/docker-workspace/data/TestOutput2D/testoutput2d \
+visforge plot-slice /path/to/TestOutput2D/testoutput2d \
   --field B_x \
   --iteration 0 \
   --plane xy \
@@ -79,7 +98,7 @@ $HOME/Misc/venv/py3/bin/visforge plot-slice /Users/liwei/docker-workspace/data/T
 Use logarithmic color normalization for positive-valued scalar fields:
 
 ```bash
-$HOME/Misc/venv/py3/bin/visforge plot-slice /Users/liwei/docker-workspace/data/TestOutput2D/testoutput2d \
+visforge plot-slice /path/to/TestOutput2D/testoutput2d \
   --field rho \
   --iteration 0 \
   --plane xy \
@@ -92,13 +111,13 @@ $HOME/Misc/venv/py3/bin/visforge plot-slice /Users/liwei/docker-workspace/data/T
 Use a YAML config file instead of passing every option on the command line:
 
 ```bash
-$HOME/Misc/venv/py3/bin/visforge plot-slice --config examples/plot_slice.yaml
+visforge plot-slice --config examples/plot_slice.yaml
 ```
 
 Sample a 3D openPMD field onto a user-defined 2D plane:
 
 ```bash
-$HOME/Misc/venv/py3/bin/visforge plot-slice /Users/liwei/docker-workspace/data/TestOutput3D/testoutput3d \
+visforge plot-slice /path/to/TestOutput3D/testoutput3d \
   --field gfc \
   --iteration 0 \
   --backend openpmd \
@@ -114,7 +133,7 @@ $HOME/Misc/venv/py3/bin/visforge plot-slice /Users/liwei/docker-workspace/data/T
 CLI options override values from the config file:
 
 ```bash
-$HOME/Misc/venv/py3/bin/visforge plot-slice \
+visforge plot-slice \
   --config examples/plot_slice.yaml \
   --xlim -2 2 \
   --ylim -2 2 \
