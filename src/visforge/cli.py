@@ -13,6 +13,7 @@ from visforge.plotting.output import DEFAULT_DPI
 from visforge.plotting.style import DEFAULT_CMAP, normalize_colormap
 from visforge.workflows.inspect import format_summary, inspect_dataset
 from visforge.workflows.line_plot import make_line_plot
+from visforge.workflows.movie import DEFAULT_FPS, make_slice_movie
 from visforge.workflows.slice_plot import make_slice_plot
 
 
@@ -56,6 +57,32 @@ def _build_parser() -> argparse.ArgumentParser:
     line_parser.set_defaults(func=_plot_line)
 
     slice_parser = subparsers.add_parser("plot-slice", help="Plot an openPMD scalar slice")
+    _add_slice_arguments(slice_parser)
+    slice_parser.set_defaults(func=_plot_slice)
+
+    movie_parser = subparsers.add_parser(
+        "plot-movie",
+        help="Render an openPMD scalar slice at many iterations and encode a movie",
+    )
+    _add_slice_arguments(movie_parser)
+    movie_parser.add_argument("--fps", type=float, help=f"Frames per second (default: {DEFAULT_FPS:g})")
+    movie_parser.add_argument("--start", type=int, help="First iteration to include (default: first available)")
+    movie_parser.add_argument("--stop", type=int, help="Last iteration to include (default: last available)")
+    movie_parser.add_argument("--every", type=_positive_int, help="Keep every Nth available iteration (default: 1)")
+    movie_parser.add_argument(
+        "--iterations",
+        nargs="+",
+        type=int,
+        metavar="N",
+        help="Explicit list of iterations; overrides --start, --stop and --every",
+    )
+    movie_parser.add_argument("--frames-dir", type=Path, help="Keep the rendered PNG frames in this directory")
+    movie_parser.add_argument("--jobs", type=_positive_int, default=1, help="Parallel frame renders (default: 1)")
+    movie_parser.set_defaults(func=_plot_movie)
+    return parser
+
+
+def _add_slice_arguments(slice_parser: argparse.ArgumentParser) -> None:
     slice_parser.add_argument("path", nargs="?", type=Path)
     slice_parser.add_argument("--config", type=Path, help="YAML config file with plot-slice defaults")
     slice_parser.add_argument("--field")
@@ -167,8 +194,6 @@ def _build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Save the full figure at a fixed pixel size instead of cropping it to its contents",
     )
-    slice_parser.set_defaults(func=_plot_slice)
-    return parser
 
 
 def _inspect(args: argparse.Namespace) -> int:
@@ -231,6 +256,51 @@ def _plot_slice(args: argparse.Namespace) -> int:
         raise SystemExit(str(exc)) from None
     print(f"Wrote {result.output}")
     return 0
+
+
+def _plot_movie(args: argparse.Namespace) -> int:
+    if args.output is None:
+        raise SystemExit("plot-movie requires --output.")
+    if args.iteration is not None:
+        raise SystemExit("plot-movie renders many iterations; use --iterations or --start/--stop/--every.")
+    try:
+        options = _slice_options(args)
+        movie = _movie_options(args)
+        path = options.pop("path")
+        output = options.pop("output")
+        result = make_slice_movie(
+            path,
+            output=output,
+            frames_dir=args.frames_dir,
+            jobs=args.jobs,
+            progress=_print_frame_progress,
+            **movie,
+            **options,
+        )
+    except (FileNotFoundError, ValueError) as exc:
+        raise SystemExit(str(exc)) from None
+    print(f"Wrote {result.output}")
+    return 0
+
+
+def _print_frame_progress(done: int, total: int, iteration: int) -> None:
+    print(f"[{done}/{total}] iteration {iteration}", flush=True)
+
+
+def _movie_options(args: argparse.Namespace) -> dict[str, object]:
+    movie = section(load_config(args.config), "movie")
+    iterations = _choose(args.iterations, movie.get("iterations"))
+    start = _choose(args.start, movie.get("start"))
+    stop = _choose(args.stop, movie.get("stop"))
+    if iterations is not None and not isinstance(iterations, (list, tuple)):
+        raise ValueError("movie.iterations must be a list of iterations.")
+    return {
+        "fps": float(_choose(args.fps, movie.get("fps"), DEFAULT_FPS)),
+        "iterations": tuple(int(value) for value in iterations) if iterations is not None else None,
+        "start": int(start) if start is not None else None,
+        "stop": int(stop) if stop is not None else None,
+        "every": int(_choose(args.every, movie.get("every"), 1)),
+    }
 
 
 def _slice_options(args: argparse.Namespace) -> dict[str, object]:

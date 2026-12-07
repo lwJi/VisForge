@@ -16,6 +16,7 @@ dependencies = [
 
 [project.optional-dependencies]
 openpmd = ["openPMD-api"]
+movie = ["imageio-ffmpeg"]
 test = ["pytest"]
 
 [project.scripts]
